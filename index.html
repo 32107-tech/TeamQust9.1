@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<title>WebApp คาเฟ่บอร์ดเกม</title>
+<style>
+body { font-family: Arial, sans-serif; background:#f5f5f5; margin:0; padding:0; }
+header { background:#4CAF50; color:white; padding:10px; text-align:center; }
+.container { padding:20px; }
+.hidden { display:none; }
+input, textarea, select, button { margin:5px 0; padding:8px; width:100%; }
+.card { background:white; padding:15px; margin:10px 0; border-radius:8px; box-shadow:0 2px 4px rgba(0,0,0,0.1); }
+.goal { font-weight:bold; color:#333; }
+.order { background:#eee; padding:8px; margin:5px 0; border-radius:5px; }
+</style>
+</head>
+<body>
+<header>
+    <h1>☕ คาเฟ่บอร์ดเกม - ระบบจัดการงาน</h1>
+</header>
+<div class="container">
+
+<div id="loginPage" class="card">
+    <h2>เข้าสู่ระบบ</h2>
+    <input type="text" id="empId" placeholder="รหัสพนักงาน เช่น E001 หรือ boss">
+    <button onclick="login()">เข้าสู่ระบบ</button>
+</div>
+
+<div id="employeePage" class="card hidden">
+    <h2>สวัสดี <span id="empName"></span></h2>
+    <p>📅 วันนี้: <span id="todayDate"></span></p>
+    <p id="checkinStatus"></p>
+    <button id="checkinBtn" onclick="checkIn()">เช็คอิน</button>
+    <button id="checkoutBtn" onclick="checkout()" class="hidden">เช็คเอาท์ & ส่งผลการทำงาน</button>
+    
+    <div id="workSection" class="hidden">
+        <h3>งานของคุณวันนี้</h3>
+        <p class="goal">🎯 เป้าหมายวันนี้:</p>
+        <ul id="empGoals"></ul>
+        <div id="tasks"></div>
+        <h3>สรุปผลการทำงาน</h3>
+        <textarea id="workSummary" placeholder="วันนี้คุณทำอะไรไปบ้าง..."></textarea>
+    </div>
+
+    <div id="evaluationResult" class="hidden">
+        <h3>📋 ผลการประเมินจากหัวหน้า</h3>
+        <p id="evaluationText"></p>
+    </div>
+
+    <p id="salarySummary"></p>
+    <button onclick="logout()">ออกจากระบบ</button>
+</div>
+
+<div id="bossPage" class="card hidden">
+    <h2>👑 หน้าหัวหน้า</h2>
+    <p>📅 วันนี้: <span id="todayDateBoss"></span></p>
+
+    <h3>ผลสรุปจากพนักงาน</h3>
+    <div id="submissions"></div>
+
+    <h3>ประเมินพนักงาน</h3>
+    <input type="text" id="evalEmpId" placeholder="รหัสพนักงาน เช่น E001">
+    <textarea id="evalText" placeholder="ข้อเสนอแนะและประเมินผล"></textarea>
+    <button onclick="evaluate()">ส่งผลประเมิน</button>
+
+    <h3>เป้าหมายประจำวัน (แก้ไขได้)</h3>
+    <input type="text" id="goalEmpId" placeholder="รหัสพนักงาน เช่น E001">
+    <textarea id="goalText" placeholder="กำหนดเป้าหมาย เช่น จัดโต๊ะ, ทำความสะอาดบอร์ดเกม"></textarea>
+    <button onclick="setGoal()">บันทึกเป้าหมาย</button>
+
+    <button onclick="logout()">ออกจากระบบ</button>
+</div>
+
+<div id="customerPage" class="card hidden">
+    <h2>🛒 ลูกค้า - สั่งเมนู</h2>
+    <input type="text" id="custName" placeholder="ชื่อลูกค้า">
+    <input type="text" id="custOrder" placeholder="รายการสั่ง เช่น กาแฟลาเต้, ขนมเค้ก">
+    <button onclick="placeOrder()">ส่งออร์เดอร์</button>
+    <button onclick="logout()">ออกจากระบบ</button>
+</div>
+
+</div>
+
+<script>
+// พนักงาน
+const employees = {
+    "E001": {name:"พนักงานเอ", dailySalary:200},
+    "E002": {name:"พนักงานบี", dailySalary:200},
+    "E003": {name:"พนักงานซี", dailySalary:200},
+    "barista": {name:"บาริสต้า", dailySalary:200},
+    "boss": {name:"หัวหน้า", dailySalary:0}
+};
+
+let currentUser = null;
+
+function today() {
+    return new Date().toLocaleDateString("th-TH", { weekday:"long", year:"numeric", month:"long", day:"numeric" });
+}
+
+// --- Login ---
+function login() {
+    const empId = document.getElementById("empId").value.trim();
+    if (!employees[empId]) { alert("รหัสพนักงานไม่ถูกต้อง"); return; }
+    currentUser = empId;
+
+    document.querySelectorAll(".card").forEach(c=>c.classList.add("hidden"));
+    if(empId==="boss"){
+        document.getElementById("bossPage").classList.remove("hidden");
+        document.getElementById("todayDateBoss").innerText=today();
+        loadSubmissions();
+    } else if(empId.startsWith("E") || empId==="barista"){ 
+        document.getElementById("employeePage").classList.remove("hidden");
+        document.getElementById("todayDate").innerText = today();
+        document.getElementById("empName").innerText = employees[empId].name;
+        checkLoginStatus(empId);
+    } else {
+        document.getElementById("customerPage").classList.remove("hidden");
+    }
+}
+
+// เช็คสถานะการเช็คอิน
+function checkLoginStatus(empId) {
+    const todayDate = new Date().toDateString();
+    const lastCheckin = localStorage.getItem("checkin_" + empId);
+
+    if (lastCheckin === todayDate) {
+        document.getElementById("checkinStatus").innerText = "คุณเช็คอินแล้ววันนี้ เมื่อเวลา: " + localStorage.getItem("checkinTime_" + empId);
+        document.getElementById("checkinBtn").classList.add("hidden");
+        document.getElementById("checkoutBtn").classList.remove("hidden");
+        document.getElementById("workSection").classList.remove("hidden");
+        loadGoals(empId);
+        loadEvaluation(empId);
+        loadTasks(empId);
+        loadSalary(empId);
+    } else {
+        document.getElementById("checkinStatus").innerText = "คุณยังไม่ได้เช็คอินวันนี้";
+        document.getElementById("checkinBtn").classList.remove("hidden");
+        document.getElementById("checkoutBtn").classList.add("hidden");
+        document.getElementById("workSection").classList.add("hidden");
+    }
+}
+
+// --- Check In ---
+function checkIn() {
+    const empId = currentUser;
+    const now = new Date();
+    localStorage.setItem("checkin_" + empId, now.toDateString());
+    localStorage.setItem("checkinTime_" + empId, now.toLocaleTimeString("th-TH"));
+    alert("เช็คอินเรียบร้อย!");
+    checkLoginStatus(empId);
+}
+
+// --- Logout ---
+function logout(){ 
+    currentUser=null; 
+    document.querySelectorAll(".card").forEach(c=>c.classList.add("hidden")); 
+    document.getElementById("loginPage").classList.remove("hidden"); 
+    document.getElementById("empId").value = "";
+}
+
+// --- Goals ---
+function setGoal() {
+    const empId = document.getElementById("goalEmpId").value.trim();
+    const goalText = document.getElementById("goalText").value.trim();
+    if (!employees[empId] || empId==="boss"){ alert("ไม่มีพนักงานนี้"); return; }
+    localStorage.setItem("goal_"+empId, goalText);
+    alert("บันทึกเป้าหมายให้ "+employees[empId].name);
+}
+
+function loadGoals(empId){
+    const ul=document.getElementById("empGoals"); ul.innerHTML="";
+    const goal = localStorage.getItem("goal_"+empId);
+    if(goal){ 
+        goal.split(",").forEach(g=>{ 
+            let li=document.createElement("li"); 
+            li.textContent=g.trim(); 
+            ul.appendChild(li); 
+        }); 
+    } else { 
+        ul.innerHTML="<li>ยังไม่มีเป้าหมายจากหัวหน้า</li>"; 
+    }
+}
+
+// --- Tasks (รวมออร์เดอร์ลูกค้า) ---
+function placeOrder(){
+    const cust = document.getElementById("custName").value.trim();
+    const order = document.getElementById("custOrder").value.trim();
+    if(!cust||!order){ alert("กรอกชื่อลูกค้าและรายการสั่ง"); return; }
+    let orders = JSON.parse(localStorage.getItem("orders")||"[]");
+    orders.push({cust: cust, order: order, assigned:"barista", done:false});
+    localStorage.setItem("orders", JSON.stringify(orders));
+    alert("ส่งออร์เดอร์เรียบร้อย");
+    document.getElementById("custName").value=""; 
+    document.getElementById("custOrder").value="";
+}
+
+// โหลดงานพนักงาน
+function loadTasks(empId){
+    const div=document.getElementById("tasks"); div.innerHTML="";
+    let orders = JSON.parse(localStorage.getItem("orders")||"[]");
+    orders.forEach((o,i)=>{
+        if(o.assigned===empId && !o.done){
+            let d=document.createElement("div"); 
+            d.className="order";
+            d.innerHTML=`${o.cust} - ${o.order} 
+            <button onclick="completeTask(${i})">ทำเสร็จ</button> 
+            <button onclick="editTask(${i})">แก้ไข</button>`;
+            div.appendChild(d);
+        }
+    });
+}
+
+function completeTask(index){
+    let orders = JSON.parse(localStorage.getItem("orders")||"[]");
+    orders[index].done=true; 
+    localStorage.setItem("orders",JSON.stringify(orders));
+    alert("บันทึกงานเสร็จแล้ว");
+    loadTasks(currentUser);
+}
+
+function editTask(index){
+    let orders = JSON.parse(localStorage.getItem("orders")||"[]");
+    let newOrder = prompt("แก้ไขรายการ:", orders[index].order);
+    if(newOrder){ 
+        orders[index].order = newOrder; 
+        localStorage.setItem("orders",JSON.stringify(orders)); 
+        loadTasks(currentUser); 
+    }
+}
+
+// --- Checkout ---
+function checkout(){
+    const summary=document.getElementById("workSummary").value.trim();
+    if(!summary){ alert("กรุณากรอกสรุปงาน"); return; }
+    localStorage.setItem("summary_"+currentUser, summary);
+    localStorage.removeItem("checkin_" + currentUser);
+    localStorage.removeItem("checkinTime_" + currentUser);
+    alert("ส่งผลการทำงานแล้ว");
+    document.getElementById("workSummary").value="";
+    document.getElementById("workSection").classList.add("hidden");
+    document.getElementById("checkoutBtn").classList.add("hidden");
+    document.getElementById("checkinBtn").classList.remove("hidden");
+    loadSubmissions();
+}
+
+// --- Submissions Boss ---
+function loadSubmissions(){
+    const div=document.getElementById("submissions"); div.innerHTML="";
+    Object.keys(employees).forEach(id=>{
+        if(id!=="boss"){
+            const s=localStorage.getItem("summary_"+id);
+            if(s){
+                let card=document.createElement("div"); 
+                card.className="card";
+                card.innerHTML=`<h4>${employees[id].name} (${id})</h4>
+                                <p>${s}</p>
+                                <p><b>เป้าหมายวันนี้:</b> ${localStorage.getItem("goal_"+id)||"ยังไม่มี"}</p>`;
+                div.appendChild(card);
+            }
+        }
+    });
+}
+
+// --- Evaluate ---
+function evaluate(){
+    const empId=document.getElementById("evalEmpId").value.trim();
+    const evalText=document.getElementById("evalText").value.trim();
+    if(!employees[empId]||empId==="boss"){ alert("ไม่มีพนักงานนี้"); return; }
+    localStorage.setItem("evaluation_"+empId, evalText);
+    alert("ส่งผลการประเมินให้ "+employees[empId].name);
+}
+
+// --- Load Evaluation ---
+function loadEvaluation(empId){
+    const result=localStorage.getItem("evaluation_"+empId);
+    if(result){ 
+        document.getElementById("evaluationResult").classList.remove("hidden"); 
+        document.getElementById("evaluationText").innerText=result; 
+    }
+}
+
+// --- Salary Summary ---
+function loadSalary(empId){
+    const daysWorked=1; // ตัวอย่าง 1 วัน
+    const daily=employees[empId].dailySalary;
+    let bonus=0;
+    if(localStorage.getItem("evaluation_"+empId)?.includes("ดี")) bonus=50;
+    const total = daily*daysWorked + bonus;
+    document.getElementById("salarySummary").innerText=`💰 เงินเดือนวันนี้: ${daily} บาท + โบนัส: ${bonus} บาท = รวม: ${total} บาท`;
+}
+
+</script>
+</body>
+</html>
